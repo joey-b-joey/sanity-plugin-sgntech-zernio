@@ -19,7 +19,7 @@ import {useCallback, useMemo, useRef, useState} from 'react'
 import {useClient} from 'sanity'
 
 import {useZernioClient, useZernioSettings} from '../hooks/useZernio'
-import {deliveryUrl, isVideo} from '../lib/media'
+import {deliveryUrl, isVideo, toStoredMedia} from '../lib/media'
 import {canSend, rulesFor, validatePost} from '../lib/rules'
 import {sendPost} from '../lib/send'
 import type {PostKind, PostStatus, SocialMediaItem, SocialPostValue} from '../lib/types'
@@ -177,7 +177,8 @@ export function Composer(props: {
   /** Writes the post and returns its id, creating the document the first time. */
   const store = useCallback(
     async (nextStatus: PostStatus) => {
-      const fields = Object.fromEntries(OWNED.map((field) => [field, value[field] ?? null]))
+      const stored = {...value, media: toStoredMedia(value.media)}
+      const fields = Object.fromEntries(OWNED.map((field) => [field, stored[field] ?? null]))
 
       if (postId) {
         // Only the fields the composer owns are touched — results, the Zernio id
@@ -189,7 +190,7 @@ export function Composer(props: {
         return postId
       }
 
-      const created = await client.create({_type: documentType, ...value, status: nextStatus})
+      const created = await client.create({_type: documentType, ...stored, status: nextStatus})
       setPostId(created._id)
       return created._id
     },

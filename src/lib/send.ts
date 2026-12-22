@@ -1,6 +1,7 @@
 import type {SanityClient} from 'sanity'
 
 import {postPayload, type ZernioClient} from './client'
+import {resolveMedia} from './media'
 import {canSend, validatePost} from './rules'
 import type {PostStatus, SocialPostValue} from './types'
 
@@ -46,8 +47,12 @@ function publishedId(id: string | undefined): string {
 export async function sendPost(
   sanity: SanityClient,
   zernio: ZernioClient,
-  value: SocialPostValue,
+  stored: SocialPostValue,
 ): Promise<SendOutcome> {
+  // The document form only holds asset references; the payload needs their URLs.
+  const {projectId = '', dataset = ''} = sanity.config()
+  const value = {...stored, media: resolveMedia(stored.media, {projectId, dataset})}
+
   const problems = validatePost(value).filter((issue) => issue.level === 'error')
   if (!canSend(value)) {
     return {ok: false, message: problems.map((issue) => issue.message).join(' · ')}
