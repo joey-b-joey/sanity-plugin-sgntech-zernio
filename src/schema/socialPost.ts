@@ -39,6 +39,7 @@ const STATUSES = [
   {title: 'Published', value: 'published'},
   {title: 'Partly published', value: 'partial'},
   {title: 'Failed', value: 'failed'},
+  {title: 'Cancelled', value: 'cancelled'},
 ]
 
 /**
