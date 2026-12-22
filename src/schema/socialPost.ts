@@ -271,6 +271,23 @@ export function createSocialPostType(options: SocialPostTypeOptions = {}) {
       }),
 
       defineField({
+        name: 'publishedAt',
+        title: 'Published at',
+        type: 'datetime',
+        group: 'status',
+        readOnly: true,
+      }),
+
+      defineField({
+        name: 'zernioUpdatedAt',
+        title: 'Last change at Zernio',
+        type: 'datetime',
+        group: 'status',
+        readOnly: true,
+        hidden: true,
+      }),
+
+      defineField({
         name: 'lastError',
         title: 'Last error',
         type: 'text',

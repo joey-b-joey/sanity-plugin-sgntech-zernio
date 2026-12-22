@@ -325,6 +325,11 @@ export function postPayload(value: SocialPostValue): Record<string, unknown> {
     platforms,
   }
 
+  // Echoed back on every post webhook, so a receiver can find the document before
+  // the Studio has written the Zernio id onto it.
+  const documentId = (value._id ?? '').replace(/^drafts\./, '')
+  if (documentId) body.metadata = {sanityDocumentId: documentId}
+
   if (value.publishNow) {
     body.publishNow = true
   } else if (value.scheduledFor) {
