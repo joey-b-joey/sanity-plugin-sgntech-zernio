@@ -24,6 +24,7 @@ const STATUSES: PostStatus[] = [
   'published',
   'partial',
   'failed',
+  'cancelled',
 ]
 
 /** Zernio's status string, or `undefined` when it is one we do not know. */

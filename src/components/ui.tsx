@@ -20,6 +20,7 @@ export const STATUS_TONE: Record<
   published: 'positive',
   partial: 'caution',
   failed: 'critical',
+  cancelled: 'default',
 }
 
 /**

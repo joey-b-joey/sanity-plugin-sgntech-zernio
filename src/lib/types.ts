@@ -30,6 +30,7 @@ export type PostStatus =
   | 'published'
   | 'partial'
   | 'failed'
+  | 'cancelled'
 
 /**
  * A connected account, as Zernio returns it.
