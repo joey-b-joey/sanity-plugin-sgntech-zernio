@@ -127,7 +127,7 @@ export function createSocialPostType(options: SocialPostTypeOptions = {}) {
                 name: 'cover',
                 title: 'Cover image',
                 description:
-                  'Shown before the video plays. Sent as the thumbnail to Facebook and as the cover to Instagram.',
+                  'Shown before the video plays. Sent as the thumbnail to Facebook and as the reel cover to Instagram.',
                 type: 'image',
                 options: {hotspot: true},
               }),

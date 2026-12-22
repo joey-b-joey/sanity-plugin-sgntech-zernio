@@ -1,4 +1,4 @@
-import {mediaItemsFor} from './media'
+import {coverUrl, mediaItemsFor} from './media'
 import type {
   PublishResult,
   RemotePost,
@@ -342,6 +342,9 @@ function platformOptionsFor(
     }
     const collaborators = (value.collaborators ?? []).map((name) => name.trim()).filter(Boolean)
     if (collaborators.length > 0) options.collaborators = collaborators
+    // Instagram reads a reel's cover here, not from the media item.
+    const cover = kind === 'reel' ? coverUrl(value.media?.[0]) : undefined
+    if (cover) options.thumbnailUrl = cover
   } else if (platform === 'facebook') {
     if (kind === 'story' || kind === 'reel') options.contentType = kind
   } else {

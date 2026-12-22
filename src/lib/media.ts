@@ -241,8 +241,8 @@ export function mediaItemsFor(
       if (!url) return undefined
       const type = mediaType(item)
       const thumbnail = type === 'video' ? coverUrl(item) : undefined
-      // Zernio reads `thumbnail` for Facebook, YouTube and LinkedIn, and `instagramThumbnail` for Instagram.
-      return thumbnail ? {url, type, thumbnail, instagramThumbnail: thumbnail} : {url, type}
+      // Facebook, YouTube and LinkedIn read a video's cover here; Instagram from its platformOptions.
+      return thumbnail ? {url, type, thumbnail} : {url, type}
     })
     .filter((item): item is ZernioMediaItem => Boolean(item))
 }
@@ -256,7 +256,6 @@ export interface ZernioMediaItem {
   url: string
   type: 'image' | 'video'
   thumbnail?: string
-  instagramThumbnail?: string
 }
 
 /**

@@ -1,5 +1,6 @@
 import {describe, expect, it} from 'vitest'
 
+import {postPayload} from './client'
 import {coverUrl, mediaItemsFor, resolveMedia, toStoredMedia} from './media'
 import type {SocialMediaItem} from './types'
 
@@ -25,14 +26,24 @@ const cover: SocialMediaItem = {
 const jpeg = 'https://cdn.sanity.io/images/p/d/cov-1080x1920.png?w=1080&fm=jpg&q=85'
 
 describe('video cover', () => {
-  it('sends the cover as thumbnail and Instagram cover, as JPEG', () => {
+  it('sends the cover as the thumbnail of the video, as JPEG', () => {
     expect(mediaItemsFor([{...video, cover}], 'reel')).toEqual([
-      {
-        url: 'https://cdn.sanity.io/files/p/d/def.mp4',
-        type: 'video',
-        thumbnail: jpeg,
-        instagramThumbnail: jpeg,
-      },
+      {url: 'https://cdn.sanity.io/files/p/d/def.mp4', type: 'video', thumbnail: jpeg},
+    ])
+  })
+
+  it('sends the cover to Instagram as the reel cover', () => {
+    const payload = postPayload({
+      kind: 'reel',
+      media: [{...video, cover}],
+      targets: [
+        {accountId: 'a1', platform: 'instagram'},
+        {accountId: 'a2', platform: 'facebook'},
+      ],
+    })
+    expect(payload.platforms).toEqual([
+      {platform: 'instagram', accountId: 'a1', platformOptions: {thumbnailUrl: jpeg}},
+      {platform: 'facebook', accountId: 'a2', platformOptions: {contentType: 'reel'}},
     ])
   })
 
