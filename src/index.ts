@@ -154,7 +154,7 @@ export {PostDetail} from './components/PostDetail'
 export {PostPreviewInput} from './components/PostPreviewInput'
 export {PlatformIcon} from './components/PlatformIcon'
 export {RemotePostGrid} from './components/RemotePostGrid'
-export {ZernioClient, ZernioError, localTimeIn, postPayload, ZERNIO_BASE_URL} from './lib/client'
+export {ZernioClient, ZernioError, postPayload, ZERNIO_BASE_URL} from './lib/client'
 export type {ZernioClientOptions} from './lib/client'
 export {isPending, refreshStatus, sendPost, type SendOutcome} from './lib/send'
 export {

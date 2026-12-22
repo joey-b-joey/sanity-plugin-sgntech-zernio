@@ -8,11 +8,11 @@ import type {
 } from './types'
 
 /**
- * Base URL of the Zernio API.
+ * Base URL of the Zernio API (v2).
  *
  * @public
  */
-export const ZERNIO_BASE_URL = 'https://zernio.com/api/v1'
+export const ZERNIO_BASE_URL = 'https://api.zernio.com/v2'
 
 /**
  * An error carrying what the API actually said, so the Studio can show it
@@ -56,11 +56,20 @@ function readArray(source: unknown, key: string): unknown[] {
 }
 
 function messageFrom(body: unknown, fallback: string): string {
-  for (const key of ['message', 'error', 'detail']) {
-    const value = readString(body, key)
-    if (value) return value
+  // v2 answers `{error: {code, message, …}}`; proxies and older answers put the message on top.
+  const nested = asRecord(asRecord(body)?.error)
+  for (const source of [nested, body]) {
+    for (const key of ['message', 'error', 'detail']) {
+      const value = readString(source, key)
+      if (value) return value
+    }
   }
   return fallback
+}
+
+/** A key that makes a retried write return the first result instead of creating a second one. */
+function idempotencyKey(): string {
+  return globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`
 }
 
 /**
@@ -75,8 +84,11 @@ export interface ZernioClientOptions {
   fetch?: typeof globalThis.fetch
 }
 
+/** Most v2 lists take at most 100 rows per page. */
+const PAGE_SIZE = 100
+
 /**
- * A thin client over the parts of the Zernio API this plugin uses.
+ * A thin client over the parts of the Zernio API (v2) this plugin uses.
  *
  * Every response is read field by field instead of being trusted wholesale —
  * an API that changes shape should make a field disappear, not crash a Studio.
@@ -96,19 +108,27 @@ export class ZernioClient {
 
   private async request(
     path: string,
-    init: {method?: string; body?: unknown; query?: Record<string, string | undefined>} = {},
+    init: {
+      method?: string
+      body?: unknown
+      query?: Record<string, string | undefined>
+      idempotent?: boolean
+    } = {},
   ): Promise<unknown> {
     const url = new URL(`${this.baseUrl}${path}`)
     for (const [key, value] of Object.entries(init.query ?? {})) {
       if (value) url.searchParams.set(key, value)
     }
 
+    const headers: Record<string, string> = {
+      'Authorization': `Bearer ${this.apiKey}`,
+      'Content-Type': 'application/json',
+    }
+    if (init.idempotent) headers['Idempotency-Key'] = idempotencyKey()
+
     const response = await this.doFetch(url.toString(), {
       method: init.method ?? 'GET',
-      headers: {
-        'Authorization': `Bearer ${this.apiKey}`,
-        'Content-Type': 'application/json',
-      },
+      headers,
       body: init.body === undefined ? undefined : JSON.stringify(init.body),
     })
 
@@ -133,15 +153,43 @@ export class ZernioClient {
     return body
   }
 
+  /** Reads a cursor-paginated v2 list until `limit` rows or the last page. */
+  private async list(
+    path: string,
+    query: Record<string, string | undefined>,
+    limit: number,
+  ): Promise<unknown[]> {
+    const rows: unknown[] = []
+    let cursor: string | undefined
+
+    do {
+      // Each page needs the cursor of the one before, so they cannot be fetched in parallel.
+      // oxlint-disable-next-line no-await-in-loop
+      const body = await this.request(path, {
+        query: {...query, limit: String(Math.min(PAGE_SIZE, limit - rows.length)), cursor},
+      })
+      rows.push(...readArray(body, 'data'))
+      const pagination = asRecord(asRecord(body)?.pagination)
+      cursor = pagination?.hasMore === true ? readString(pagination, 'nextCursor') : undefined
+    } while (cursor && rows.length < limit)
+
+    return rows.slice(0, limit)
+  }
+
   /** Verifies the key and reports what it is allowed to do. */
   async checkKey(): Promise<{ok: boolean; scope?: string; permission?: string}> {
     try {
-      const body = await this.request('/api-keys')
-      const first = readArray(body, 'apiKeys')[0]
+      const keys = await this.list('/api-keys', {}, PAGE_SIZE)
+      // The list holds every key of the account; the preview ends with the same characters as this one.
+      const own =
+        keys.find((entry) => {
+          const preview = readString(entry, 'keyPreview')?.replace(/[^A-Za-z0-9]/g, '')
+          return preview ? this.apiKey.endsWith(preview.slice(-4)) : false
+        }) ?? keys[0]
       return {
         ok: true,
-        scope: readString(first, 'scope'),
-        permission: readString(first, 'permission'),
+        scope: readString(own, 'scope'),
+        permission: readString(own, 'permission'),
       }
     } catch (error) {
       if (error instanceof ZernioError && error.status === 401) return {ok: false}
@@ -152,9 +200,9 @@ export class ZernioClient {
   }
 
   async listProfiles(): Promise<ZernioProfile[]> {
-    const body = await this.request('/profiles')
-    return readArray(body, 'profiles').flatMap((entry) => {
-      const id = readString(entry, '_id')
+    const rows = await this.list('/profiles', {}, 500)
+    return rows.flatMap((entry) => {
+      const id = readString(entry, 'id')
       return id
         ? [
             {
@@ -168,40 +216,48 @@ export class ZernioClient {
   }
 
   async createProfile(name: string, description?: string): Promise<ZernioProfile | undefined> {
-    const body = await this.request('/profiles', {method: 'POST', body: {name, description}})
-    const record = asRecord(body)?.profile
-    const id = readString(record, '_id')
-    return id ? {_id: id, name: readString(record, 'name')} : undefined
+    const body = await this.request('/profiles', {
+      method: 'POST',
+      body: description ? {name, description} : {name},
+      idempotent: true,
+    })
+    const id = readString(body, 'id')
+    return id ? {_id: id, name: readString(body, 'name')} : undefined
   }
 
   async listAccounts(profileId?: string): Promise<ZernioAccount[]> {
-    const body = await this.request('/accounts', {query: {profileId}})
-    return readArray(body, 'accounts').flatMap((entry) => {
-      const id = readString(entry, '_id')
+    const rows = await this.list('/accounts', {profileId}, 500)
+    return rows.flatMap((entry) => {
+      const id = readString(entry, 'id')
       if (!id) return []
+      const status = readString(entry, 'status')
       return [
         {
           _id: id,
           platform: readString(entry, 'platform') ?? '',
-          name: readString(entry, 'name'),
+          name: readString(entry, 'displayName'),
           username: readString(entry, 'username'),
           profileId: readString(entry, 'profileId'),
-          disconnected: readBoolean(entry, 'disconnected'),
+          disconnected:
+            status === 'disconnected' || readBoolean(entry, 'needsReconnection') === true,
         },
       ]
     })
   }
 
-  /** The OAuth URL a user opens to connect an account. */
+  /**
+   * The OAuth URL a user opens to connect an account. Without a redirect URL,
+   * Zernio ends the login on its own page and lets the user pick the Page or
+   * profile there.
+   */
   async connectUrl(platform: string, profileId: string): Promise<string | undefined> {
-    const body = await this.request(`/connect/${platform}`, {query: {profileId}})
+    const body = await this.request('/connections', {method: 'POST', body: {platform, profileId}})
     return readString(body, 'authUrl')
   }
 
   async createPost(body: Record<string, unknown>): Promise<{id?: string; status?: string}> {
-    const response = await this.request('/posts', {method: 'POST', body})
-    const post = asRecord(response)?.post
-    return {id: readString(post, '_id'), status: readString(post, 'status')}
+    const post = await this.request('/posts', {method: 'POST', body, idempotent: true})
+    return {id: readString(post, 'id'), status: readString(post, 'status')}
   }
 
   /**
@@ -211,33 +267,23 @@ export class ZernioClient {
   async listPosts(
     options: {limit?: number; dateFrom?: string; dateTo?: string; profileId?: string} = {},
   ): Promise<RemotePost[]> {
-    const body = await this.request('/posts', {
-      query: {
-        limit: String(options.limit ?? 200),
-        sortBy: 'scheduled-desc',
-        dateFrom: options.dateFrom,
-        dateTo: options.dateTo,
+    const rows = await this.list(
+      '/posts',
+      {
+        sort: 'scheduled-desc',
+        fromDate: options.dateFrom,
+        toDate: options.dateTo,
         profileId: options.profileId,
       },
-    })
+      options.limit ?? 200,
+    )
 
-    return readArray(body, 'posts').flatMap((entry) => {
-      const id = readString(entry, '_id')
+    return rows.flatMap((entry) => {
+      const id = readString(entry, 'id')
       if (!id) return []
 
-      // The list response is not documented down to the media field, and it has
-      // carried different names. Read every plausible one instead of guessing.
-      const rawMedia = [
-        ...readArray(entry, 'mediaItems'),
-        ...readArray(entry, 'media'),
-        ...readArray(entry, 'attachments'),
-      ]
-      const media = rawMedia.flatMap((item) => {
-        const url =
-          readString(item, 'thumbnailUrl') ??
-          readString(item, 'thumbnail') ??
-          readString(item, 'url') ??
-          (typeof item === 'string' ? item : undefined)
+      const media = readArray(entry, 'mediaItems').flatMap((item) => {
+        const url = readString(item, 'thumbnail') ?? readString(item, 'url')
         if (!url) return []
         const kind = readString(item, 'type') ?? ''
         return [{url, type: kind.startsWith('video') ? ('video' as const) : ('image' as const)}]
@@ -249,18 +295,12 @@ export class ZernioClient {
           content: readString(entry, 'content') ?? readString(entry, 'title'),
           status: readString(entry, 'status'),
           scheduledFor: readString(entry, 'scheduledFor'),
-          platforms: readArray(entry, 'platforms').map((platform) => {
-            const account = asRecord(platform)?.accountId
-            return {
-              platform: readString(platform, 'platform'),
-              account:
-                readString(account, 'displayName') ??
-                readString(account, 'username') ??
-                readString(platform, 'accountId'),
-              status: readString(platform, 'status'),
-              url: readString(platform, 'platformPostUrl'),
-            }
-          }),
+          platforms: readArray(entry, 'platforms').map((platform) => ({
+            platform: readString(platform, 'platform'),
+            account: readString(platform, 'username') ?? readString(platform, 'accountId'),
+            status: readString(platform, 'status'),
+            url: readString(platform, 'platformPostUrl'),
+          })),
           media,
         },
       ]
@@ -268,8 +308,7 @@ export class ZernioClient {
   }
 
   async getPost(postId: string): Promise<{status?: string; results: PublishResult[]}> {
-    const response = await this.request(`/posts/${postId}`)
-    const post = asRecord(response)?.post
+    const post = await this.request(`/posts/${encodeURIComponent(postId)}`)
 
     return {
       status: readString(post, 'status'),
@@ -278,42 +317,40 @@ export class ZernioClient {
         platform: readString(entry, 'platform'),
         status: readString(entry, 'status'),
         url: readString(entry, 'platformPostUrl'),
-        error: readString(entry, 'error'),
+        error: readString(asRecord(entry)?.error, 'message'),
       })),
     }
   }
 }
 
 /**
- * The clock time of an instant in a time zone, as `YYYY-MM-DDTHH:mm:ss`.
- *
- * Falls back to the UTC clock time for an unknown zone, which is what Zernio
- * then reads it as.
- *
- * @public
+ * The options v2 takes per platform, under `platformOptions`. v2 refuses
+ * fields it does not know, so each platform gets only its own.
  */
-export function localTimeIn(instant: string, timeZone: string): string {
-  const date = new Date(instant)
-  if (Number.isNaN(date.getTime())) return instant.replace(/Z$/, '').slice(0, 19)
+function platformOptionsFor(
+  value: SocialPostValue,
+  platform: string,
+): Record<string, unknown> | undefined {
+  const options: Record<string, unknown> = {}
+  const kind = value.kind
+  const firstComment = value.firstComment?.trim()
 
-  let format: Intl.DateTimeFormat
-  try {
-    format = new Intl.DateTimeFormat('en-CA', {
-      timeZone,
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-      hour: '2-digit',
-      minute: '2-digit',
-      second: '2-digit',
-      hourCycle: 'h23',
-    })
-  } catch {
-    return date.toISOString().slice(0, 19)
+  if (platform === 'instagram') {
+    if (kind === 'story') options.contentType = 'story'
+    if (kind === 'reel' && typeof value.shareToFeed === 'boolean') {
+      options.shareToFeed = value.shareToFeed
+    }
+    const collaborators = (value.collaborators ?? []).map((name) => name.trim()).filter(Boolean)
+    if (collaborators.length > 0) options.collaborators = collaborators
+  } else if (platform === 'facebook') {
+    if (kind === 'story' || kind === 'reel') options.contentType = kind
+  } else {
+    return undefined
   }
 
-  const part = Object.fromEntries(format.formatToParts(date).map(({type, value}) => [type, value]))
-  return `${part.year}-${part.month}-${part.day}T${part.hour}:${part.minute}:${part.second}`
+  if (firstComment && (kind === 'feed' || kind === 'carousel')) options.firstComment = firstComment
+  if (value.isAiGenerated) options.isAiGenerated = true
+  return Object.keys(options).length > 0 ? options : undefined
 }
 
 /**
@@ -328,26 +365,10 @@ export function postPayload(value: SocialPostValue): Record<string, unknown> {
   const platforms = (value.targets ?? [])
     .filter((target) => target?.accountId && target?.platform)
     .map((target) => {
-      const entry: Record<string, unknown> = {
-        platform: target.platform,
-        accountId: target.accountId,
-      }
-
-      const specific: Record<string, unknown> = {}
-      if (value.kind === 'story') specific.contentType = 'story'
-      if (value.kind === 'reel' && typeof value.shareToFeed === 'boolean') {
-        specific.shareToFeed = value.shareToFeed
-      }
-      if (value.isAiGenerated) specific.isAiGenerated = true
-      if (value.firstComment?.trim() && (value.kind === 'feed' || value.kind === 'carousel')) {
-        specific.firstComment = value.firstComment.trim()
-      }
-      const collaborators = (value.collaborators ?? []).map((name) => name.trim()).filter(Boolean)
-      if (collaborators.length > 0 && target.platform === 'instagram') {
-        specific.collaborators = collaborators
-      }
-
-      if (Object.keys(specific).length > 0) entry.platformSpecificData = specific
+      const platform = target.platform ?? ''
+      const entry: Record<string, unknown> = {platform, accountId: target.accountId}
+      const options = platformOptionsFor(value, platform)
+      if (options) entry.platformOptions = options
       return entry
     })
 
@@ -365,11 +386,9 @@ export function postPayload(value: SocialPostValue): Record<string, unknown> {
   if (value.publishNow) {
     body.publishNow = true
   } else if (value.scheduledFor) {
-    // Zernio wants a local timestamp plus the zone, not an instant. The stored
-    // value is an instant (UTC), so it is turned into the zone's clock time.
-    const timezone = value.timezone || 'UTC'
-    body.scheduledFor = localTimeIn(value.scheduledFor, timezone)
-    body.timezone = timezone
+    // The stored time is an instant (UTC) and v2 takes it as one; the zone is kept with the post.
+    body.scheduledFor = value.scheduledFor
+    body.timezone = value.timezone || 'UTC'
   }
 
   return body

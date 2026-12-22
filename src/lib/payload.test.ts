@@ -1,7 +1,7 @@
 import {describe, expect, it} from 'vitest'
 
 import {dayOf, monthGrid, moveToDay, postsByDay, timeLabel} from './calendar'
-import {localTimeIn, postPayload} from './client'
+import {postPayload} from './client'
 import {deliveryUrl, mediaItemsFor} from './media'
 import type {SocialMediaItem, SocialPostValue} from './types'
 
@@ -15,10 +15,10 @@ function platformsIn(value: SocialPostValue): Record<string, unknown>[] {
   return Array.isArray(platforms) ? platforms.filter(isRecord) : []
 }
 
-/** The extras of the first platform entry. */
+/** The platform options of a platform entry. */
 function specificsIn(value: SocialPostValue, index = 0): Record<string, unknown> {
   const entry = platformsIn(value)[index]
-  const specific = entry?.platformSpecificData
+  const specific = entry?.platformOptions
   return isRecord(specific) ? specific : {}
 }
 
@@ -84,12 +84,11 @@ describe('postPayload', () => {
     timezone: 'Europe/Berlin',
   }
 
-  it('sends a scheduled post with the clock time of its zone', () => {
-    // 12:00 UTC is 13:00 in Berlin in winter.
+  it('sends a scheduled post as the instant it is, with its zone', () => {
     const payload = postPayload(base)
     expect(payload).toMatchObject({
       content: 'Hello',
-      scheduledFor: '2027-03-05T13:00:00',
+      scheduledFor: '2027-03-05T12:00:00.000Z',
       timezone: 'Europe/Berlin',
     })
     expect(payload).not.toHaveProperty('publishNow')
@@ -107,8 +106,20 @@ describe('postPayload', () => {
     expect(payload).not.toHaveProperty('publishNow')
   })
 
-  it('marks stories through platformSpecificData', () => {
-    expect(specificsIn({...base, kind: 'story'})).toMatchObject({contentType: 'story'})
+  it('marks stories through platformOptions, on both platforms', () => {
+    expect(specificsIn({...base, kind: 'story'}, 0)).toMatchObject({contentType: 'story'})
+    expect(specificsIn({...base, kind: 'story'}, 1)).toMatchObject({contentType: 'story'})
+  })
+
+  it('marks Facebook reels, and sends the reel switch to Instagram only', () => {
+    const value = {...base, kind: 'reel' as const, shareToFeed: true}
+    expect(specificsIn(value, 0)).toEqual({shareToFeed: true})
+    expect(specificsIn(value, 1)).toEqual({contentType: 'reel'})
+  })
+
+  it('sends no options to platforms it has none for', () => {
+    const value = {...base, isAiGenerated: true, targets: [{accountId: 'a3', platform: 'tiktok'}]}
+    expect(platformsIn(value)).toEqual([{platform: 'tiktok', accountId: 'a3'}])
   })
 
   it('carries the reel switch and the first comment where they belong', () => {
@@ -171,17 +182,5 @@ describe('calendar', () => {
   it('formats the time for the calendar entry', () => {
     expect(timeLabel({scheduledFor: new Date(2026, 7, 3, 9, 5).toISOString()})).toBe('09:05')
     expect(timeLabel({})).toBe('')
-  })
-})
-
-describe('localTimeIn', () => {
-  it('turns an instant into the clock time of a zone, summer time included', () => {
-    expect(localTimeIn('2027-07-05T12:00:00.000Z', 'Europe/Berlin')).toBe('2027-07-05T14:00:00')
-    expect(localTimeIn('2027-01-05T23:30:00.000Z', 'Europe/Berlin')).toBe('2027-01-06T00:30:00')
-    expect(localTimeIn('2027-01-05T12:00:00.000Z', 'UTC')).toBe('2027-01-05T12:00:00')
-  })
-
-  it('keeps the UTC clock time for an unknown zone', () => {
-    expect(localTimeIn('2027-01-05T12:00:00.000Z', 'Mars/Olympus')).toBe('2027-01-05T12:00:00')
   })
 })
