@@ -143,23 +143,27 @@ export function resolveMedia(
   source: AssetSource,
 ): SocialMediaItem[] {
   if (!Array.isArray(media)) return []
+  return media.map((item) => resolveItem(item, source))
+}
 
-  return media.map((item) => {
-    const reference = item?.asset?._ref
-    if (!item?.asset || item.asset.url || !reference) return item
+function resolveItem(item: SocialMediaItem, source: AssetSource): SocialMediaItem {
+  const cover = item?.cover ? resolveItem(item.cover, source) : undefined
+  const withCover = cover ? {...item, cover} : item
 
-    const url = assetUrlFromRef(reference, source)
-    if (!url) return item
+  const reference = item?.asset?._ref
+  if (!item?.asset || item.asset.url || !reference) return withCover
 
-    return {
-      ...item,
-      asset: {
-        ...item.asset,
-        url,
-        metadata: item.asset.metadata ?? {dimensions: dimensionsFromRef(reference)},
-      },
-    }
-  })
+  const url = assetUrlFromRef(reference, source)
+  if (!url) return withCover
+
+  return {
+    ...withCover,
+    asset: {
+      ...item.asset,
+      url,
+      metadata: item.asset.metadata ?? {dimensions: dimensionsFromRef(reference)},
+    },
+  }
 }
 
 /**
@@ -172,18 +176,43 @@ export function resolveMedia(
 export function toStoredMedia(media: SocialMediaItem[] | undefined): SocialMediaItem[] {
   if (!Array.isArray(media)) return []
 
-  return media.map((item) => {
-    const reference = item.asset?._ref ?? item.asset?._id
-    const stored: SocialMediaItem & {asset?: {_type?: string; _ref?: string}} = {
-      _key: item._key,
-      _type: item._type,
-      ...(item.crop ? {crop: item.crop} : {}),
-      ...(item.hotspot ? {hotspot: item.hotspot} : {}),
-      ...(item.alt ? {alt: item.alt} : {}),
-      ...(reference ? {asset: {_type: 'reference', _ref: reference}} : {}),
-    }
-    return stored
-  })
+  return media.map((item) => toStoredItem(item))
+}
+
+function toStoredItem(item: SocialMediaItem, type?: string): SocialMediaItem {
+  const reference = item.asset?._ref ?? item.asset?._id
+  const stored: SocialMediaItem & {asset?: {_type?: string; _ref?: string}} = {
+    _key: item._key,
+    _type: type ?? item._type,
+    ...(item.crop ? {crop: item.crop} : {}),
+    ...(item.hotspot ? {hotspot: item.hotspot} : {}),
+    ...(item.alt ? {alt: item.alt} : {}),
+    ...(reference ? {asset: {_type: 'reference', _ref: reference}} : {}),
+  }
+  if (item.cover?.asset) stored.cover = toStoredItem(item.cover, 'image')
+  return stored
+}
+
+/**
+ * The cover of a video as a JPEG URL — the platforms take JPEG or PNG only, up
+ * to 10 MB, and the image pipeline keeps it well under that.
+ *
+ * @public
+ */
+export function coverUrl(item: SocialMediaItem | undefined): string | undefined {
+  const cover = item?.cover
+  const url = cover?.asset?.url
+  if (!url) return undefined
+
+  const parameters = new URLSearchParams({w: '1080', fm: 'jpg', q: '85'})
+  const source = cover.asset?.metadata?.dimensions
+  const rect =
+    source?.width && source?.height
+      ? rectParam({width: source.width, height: source.height}, cover.crop)
+      : undefined
+  if (rect) parameters.set('rect', rect)
+
+  return `${url}?${parameters.toString()}`
 }
 
 /**
@@ -203,15 +232,31 @@ export function mediaType(item: SocialMediaItem | undefined): 'image' | 'video' 
 export function mediaItemsFor(
   media: SocialMediaItem[] | undefined,
   kind: PostKind | undefined,
-): {url: string; type: 'image' | 'video'}[] {
+): ZernioMediaItem[] {
   if (!Array.isArray(media)) return []
 
   return media
-    .map((item) => {
+    .map((item): ZernioMediaItem | undefined => {
       const url = deliveryUrl(item, kind)
-      return url ? {url, type: mediaType(item)} : undefined
+      if (!url) return undefined
+      const type = mediaType(item)
+      const thumbnail = type === 'video' ? coverUrl(item) : undefined
+      // Zernio reads `thumbnail` for Facebook, YouTube and LinkedIn, and `instagramThumbnail` for Instagram.
+      return thumbnail ? {url, type, thumbnail, instagramThumbnail: thumbnail} : {url, type}
     })
-    .filter((item): item is {url: string; type: 'image' | 'video'} => Boolean(item))
+    .filter((item): item is ZernioMediaItem => Boolean(item))
+}
+
+/**
+ * One entry of Zernio's `mediaItems`.
+ *
+ * @public
+ */
+export interface ZernioMediaItem {
+  url: string
+  type: 'image' | 'video'
+  thumbnail?: string
+  instagramThumbnail?: string
 }
 
 /**

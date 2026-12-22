@@ -9,12 +9,14 @@ const API_VERSION = '2024-10-01'
 const POLL_INTERVAL = 30_000
 
 // Media is stored with asset references; older posts carry a copy of the asset instead. Both read the same here.
+const ASSET = `{_id, url, size, mimeType, originalFilename, metadata{dimensions}}`
 const QUERY = `*[_type == $type && !(_id in path("drafts.**"))]|order(coalesce(scheduledFor, _createdAt) desc){
   _id, _type, title, content, kind, targets, scheduledFor, timezone, publishNow,
   status, zernioPostId, results, lastError, publishedAt,
   media[]{
     ...,
-    "asset": select(defined(asset._ref) => asset->{_id, url, size, mimeType, originalFilename, metadata{dimensions}}, asset)
+    "asset": select(defined(asset._ref) => asset->${ASSET}, asset),
+    "cover": select(defined(cover.asset._ref) => cover{..., "asset": asset->${ASSET}}, cover)
   }
 }`
 

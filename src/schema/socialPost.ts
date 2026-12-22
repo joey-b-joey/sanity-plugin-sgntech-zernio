@@ -118,7 +118,21 @@ export function createSocialPostType(options: SocialPostTypeOptions = {}) {
             options: {hotspot: true},
             fields: [defineField({name: 'alt', title: 'Alternative text', type: 'string'})],
           }),
-          defineArrayMember({type: 'file', name: 'video', title: 'Video'}),
+          defineArrayMember({
+            type: 'file',
+            name: 'video',
+            title: 'Video',
+            fields: [
+              defineField({
+                name: 'cover',
+                title: 'Cover image',
+                description:
+                  'Shown before the video plays. Sent as the thumbnail to Facebook and as the cover to Instagram.',
+                type: 'image',
+                options: {hotspot: true},
+              }),
+            ],
+          }),
         ],
       }),
 
