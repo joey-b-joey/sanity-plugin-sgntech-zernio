@@ -3,8 +3,9 @@ import {Badge, Box, Button, Card, Flex, Stack, Text, TextInput} from '@sanity/ui
 import {useCallback, useState} from 'react'
 import {useClient} from 'sanity'
 
-import {useZernioSettings} from '../hooks/useZernio'
+import {useZernioClient, useZernioConnection, useZernioSettings} from '../hooks/useZernio'
 import {ZernioClient} from '../lib/client'
+import {usesProxy} from '../lib/connection'
 import {cacheAccounts, clearSetting, keyWarning} from '../lib/settings'
 import type {ZernioProfile} from '../lib/types'
 import {PlatformIcon} from './PlatformIcon'
@@ -22,6 +23,9 @@ const PLATFORMS = ['instagram', 'facebook']
 export function SettingsPanel(): React.JSX.Element {
   const sanity = useClient({apiVersion: API_VERSION})
   const {settings, save, reload} = useZernioSettings()
+  const connection = useZernioConnection()
+  const proxied = usesProxy(connection)
+  const zernio = useZernioClient(settings.apiKey)
 
   const [key, setKey] = useState('')
   const [busy, setBusy] = useState<string | undefined>()
@@ -68,28 +72,25 @@ export function SettingsPanel(): React.JSX.Element {
   }, [key, run, save])
 
   const loadProfiles = useCallback(() => {
-    const apiKey = settings.apiKey
-    if (!apiKey) return
+    if (!zernio) return
 
     void run('profiles', async () => {
-      setProfiles(await new ZernioClient({apiKey}).listProfiles())
+      setProfiles(await zernio.listProfiles())
     })
-  }, [run, settings.apiKey])
+  }, [run, zernio])
 
   const createProfile = useCallback(() => {
     const name = newProfile.trim()
-    const apiKey = settings.apiKey
-    if (!apiKey || !name) return
+    if (!zernio || !name) return
 
     void run('create-profile', async () => {
-      const client = new ZernioClient({apiKey})
-      const profile = await client.createProfile(name)
+      const profile = await zernio.createProfile(name)
       setNewProfile('')
       if (profile?._id) await save({profileId: profile._id})
-      setProfiles(await client.listProfiles())
+      setProfiles(await zernio.listProfiles())
       setNote({tone: 'positive', text: `Profile "${name}" created`})
     })
-  }, [newProfile, run, save, settings.apiKey])
+  }, [newProfile, run, save, zernio])
 
   const clearProfile = useCallback(() => {
     void run('clear-profile', async () => {
@@ -103,26 +104,23 @@ export function SettingsPanel(): React.JSX.Element {
   }, [reload, run, sanity])
 
   const refreshAccounts = useCallback(() => {
-    const apiKey = settings.apiKey
-    if (!apiKey) return
+    if (!zernio) return
 
     void run('accounts', async () => {
-      const client = new ZernioClient({apiKey})
-      const accounts = await client.listAccounts(settings.profileId)
+      const accounts = await zernio.listAccounts(settings.profileId)
       await cacheAccounts(sanity, accounts)
       reload()
       setNote({tone: 'positive', text: `${accounts.length} account(s) loaded`})
     })
-  }, [reload, run, sanity, settings.apiKey, settings.profileId])
+  }, [reload, run, sanity, settings.profileId, zernio])
 
   const connect = useCallback(
     (platform: string) => {
-      const apiKey = settings.apiKey
       const profileId = settings.profileId
-      if (!apiKey || !profileId) return
+      if (!zernio || !profileId) return
 
       void run(`connect-${platform}`, async () => {
-        const url = await new ZernioClient({apiKey}).connectUrl(platform, profileId)
+        const url = await zernio.connectUrl(platform, profileId)
         if (!url) {
           setNote({tone: 'critical', text: 'Zernio returned no authorization URL'})
           return
@@ -134,41 +132,65 @@ export function SettingsPanel(): React.JSX.Element {
         })
       })
     },
-    [run, settings.apiKey, settings.profileId],
+    [run, settings.profileId, zernio],
   )
 
   const accounts = settings.accounts ?? []
 
   return (
     <Stack gap={3}>
-      <Section
-        title="API key"
-        description="Stored in this dataset — everyone who can read the dataset can use it. Use a key limited to one profile, write access only, with an expiry date."
-        actions={settings.apiKey ? <Badge tone="positive">stored</Badge> : undefined}
-      >
-        <Flex gap={2}>
-          <Box flex={1}>
-            <TextInput
-              value={key}
-              onChange={(event) => setKey(event.currentTarget.value)}
-              placeholder={settings.apiKey ? 'Replace the stored key…' : 'sk_…'}
-              type="password"
-            />
-          </Box>
-          <Button
-            text="Save and check"
-            tone="primary"
-            disabled={!key.trim() || busy === 'key'}
-            onClick={saveKey}
-          />
-        </Flex>
-
-        {settings.apiKey && (
-          <Text size={0} muted>
-            Ends in …{settings.apiKey.slice(-6)}.
+      {proxied ? (
+        <Section
+          title="Connection"
+          description="This Studio reaches Zernio through a server that holds the API key. Nothing is stored in the dataset; the server checks who you are with your Sanity login."
+          actions={
+            zernio ? (
+              <Badge tone="positive">proxy</Badge>
+            ) : (
+              <Badge tone="critical">no Sanity token</Badge>
+            )
+          }
+        >
+          <Text size={1} muted>
+            {connection.proxyUrl}
           </Text>
-        )}
-      </Section>
+          {!zernio && (
+            <Text size={1}>
+              The Studio does not hand out a login token. Set auth.loginMethod to 'token' in the
+              Studio config and sign in again.
+            </Text>
+          )}
+        </Section>
+      ) : (
+        <Section
+          title="API key"
+          description="Stored in this dataset — everyone who can read the dataset can use it. Use a key limited to one profile, write access only, with an expiry date."
+          actions={settings.apiKey ? <Badge tone="positive">stored</Badge> : undefined}
+        >
+          <Flex gap={2}>
+            <Box flex={1}>
+              <TextInput
+                value={key}
+                onChange={(event) => setKey(event.currentTarget.value)}
+                placeholder={settings.apiKey ? 'Replace the stored key…' : 'sk_…'}
+                type="password"
+              />
+            </Box>
+            <Button
+              text="Save and check"
+              tone="primary"
+              disabled={!key.trim() || busy === 'key'}
+              onClick={saveKey}
+            />
+          </Flex>
+
+          {settings.apiKey && (
+            <Text size={0} muted>
+              Ends in …{settings.apiKey.slice(-6)}.
+            </Text>
+          )}
+        </Section>
+      )}
 
       <Section
         title="Profile"
@@ -178,7 +200,7 @@ export function SettingsPanel(): React.JSX.Element {
           <Button
             text="Load profiles"
             mode="ghost"
-            disabled={!settings.apiKey || busy === 'profiles'}
+            disabled={!zernio || busy === 'profiles'}
             onClick={loadProfiles}
           />
           {settings.profileId ? (
@@ -232,7 +254,7 @@ export function SettingsPanel(): React.JSX.Element {
           <Button
             text="Create"
             mode="ghost"
-            disabled={!settings.apiKey || !newProfile.trim() || busy === 'create-profile'}
+            disabled={!zernio || !newProfile.trim() || busy === 'create-profile'}
             onClick={createProfile}
           />
         </Flex>
@@ -247,7 +269,7 @@ export function SettingsPanel(): React.JSX.Element {
             icon={RefreshIcon}
             tone="primary"
             fontSize={1}
-            disabled={!settings.apiKey || busy === 'accounts'}
+            disabled={!zernio || busy === 'accounts'}
             loading={busy === 'accounts'}
             onClick={refreshAccounts}
           />
@@ -259,7 +281,7 @@ export function SettingsPanel(): React.JSX.Element {
               key={platform}
               text={`Connect a new ${platform} account`}
               mode="ghost"
-              disabled={!settings.apiKey || !settings.profileId || busy === `connect-${platform}`}
+              disabled={!zernio || !settings.profileId || busy === `connect-${platform}`}
               onClick={() => connect(platform)}
             />
           ))}

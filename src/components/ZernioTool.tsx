@@ -1,11 +1,11 @@
 import {ComposeIcon} from '@sanity/icons/Compose'
 import {RefreshIcon} from '@sanity/icons/Refresh'
 import {Box, Button, Card, Container, Flex, Heading, Spinner, Stack, Text} from '@sanity/ui'
-import {useCallback, useState} from 'react'
+import {useCallback, useMemo, useState} from 'react'
 
 import {usePosts} from '../hooks/usePosts'
 import {useRemotePosts} from '../hooks/useRemotePosts'
-import {useZernioSettings} from '../hooks/useZernio'
+import {ZernioConnectionContext, useZernioClient, useZernioSettings} from '../hooks/useZernio'
 import type {SocialPostValue} from '../lib/types'
 import {CalendarView} from './CalendarView'
 import {Composer} from './Composer'
@@ -48,6 +48,8 @@ function StatusDot(props: {ok: boolean}): React.JSX.Element {
 export interface ZernioToolProps {
   documentType: string
   templateType: string
+  /** See {@link ZernioConnection}. */
+  proxyUrl?: string
 }
 
 /**
@@ -59,11 +61,21 @@ export function ZernioTool(props: {
   tool?: {options?: ZernioToolProps}
   options?: ZernioToolProps
 }): React.JSX.Element {
-  ensureZernioStyles()
   // Sanity hands a tool its options as `tool.options`; `options` stays for direct use of the component.
   const options = props.tool?.options ?? props.options
-  const documentType = options?.documentType ?? 'socialPost'
-  const templateType = options?.templateType ?? 'zernioTemplate'
+  const proxyUrl = options?.proxyUrl
+  const connection = useMemo(() => ({proxyUrl}), [proxyUrl])
+  return (
+    <ZernioConnectionContext.Provider value={connection}>
+      <ZernioToolContent options={options} />
+    </ZernioConnectionContext.Provider>
+  )
+}
+
+function ZernioToolContent(props: {options?: ZernioToolProps}): React.JSX.Element {
+  ensureZernioStyles()
+  const documentType = props.options?.documentType ?? 'socialPost'
+  const templateType = props.options?.templateType ?? 'zernioTemplate'
   const [tab, setTab] = useState<TabValue>('compose')
   const [composeDay, setComposeDay] = useState<string | undefined>()
   const [editingPost, setEditingPost] = useState<SocialPostValue | undefined>()
@@ -128,7 +140,7 @@ export function ZernioTool(props: {
   // page is open shows up without reopening it.
   const detailPost = detailId ? posts.find((entry) => entry._id === detailId) : undefined
 
-  const configured = Boolean(settings.apiKey)
+  const configured = Boolean(useZernioClient(settings.apiKey))
 
   return (
     <Container width={5} padding={4} className="zn-shell">

@@ -1,7 +1,9 @@
-import {useCallback, useEffect, useMemo, useState} from 'react'
+import {createContext, useCallback, useContext, useEffect, useMemo, useState} from 'react'
 import {useClient} from 'sanity'
 
-import {ZernioClient} from '../lib/client'
+import type {ZernioClient} from '../lib/client'
+import {createZernioClient, type ZernioConnection} from '../lib/connection'
+import {studioToken} from '../lib/studioToken'
 import {readSettings, writeSettings} from '../lib/settings'
 import type {ZernioSettings} from '../lib/types'
 
@@ -59,11 +61,33 @@ export function useZernioSettings(): {
 }
 
 /**
- * A Zernio client built from the stored key, or `undefined` while the Studio is
- * not set up yet.
+ * The connection the tool was configured with. The tool provides it; anything
+ * rendered outside the tool sees a direct connection.
+ *
+ * @public
+ */
+export const ZernioConnectionContext = createContext<ZernioConnection>({})
+
+/**
+ * The connection the plugin was configured with.
+ *
+ * @public
+ */
+export function useZernioConnection(): ZernioConnection {
+  return useContext(ZernioConnectionContext)
+}
+
+/**
+ * A Zernio client for the configured connection — the stored key, or the proxy
+ * with the user's Sanity token — or `undefined` while it cannot work yet.
  *
  * @public
  */
 export function useZernioClient(apiKey: string | undefined): ZernioClient | undefined {
-  return useMemo(() => (apiKey ? new ZernioClient({apiKey}) : undefined), [apiKey])
+  const connection = useZernioConnection()
+  const sanityToken = studioToken(useClient({apiVersion: API_VERSION}))
+  return useMemo(
+    () => createZernioClient(connection, {apiKey, sanityToken}),
+    [apiKey, connection, sanityToken],
+  )
 }
