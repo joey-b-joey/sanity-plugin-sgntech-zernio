@@ -1,7 +1,7 @@
 {
   "name": "sanity-plugin-sgntech-zernio",
-  "version": "2.0.0",
-  "description": "Plan, preview and publish Instagram and Facebook posts from inside Sanity Studio, through the Zernio API \u2014 calendar, previews and per-type validation included.",
+  "version": "2.3.0-orgidea.2",
+  "description": "Plan, preview and publish Instagram and Facebook posts from inside Sanity Studio, through the Zernio API — calendar, previews and per-type validation included.",
   "keywords": [
     "facebook",
     "instagram",
