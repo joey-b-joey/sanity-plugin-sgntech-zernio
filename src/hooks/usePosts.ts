@@ -10,7 +10,7 @@ const POLL_INTERVAL = 30_000
 
 const QUERY = `*[_type == $type && !(_id in path("drafts.**"))]|order(coalesce(scheduledFor, _createdAt) desc){
   _id, _type, title, content, kind, media, targets, scheduledFor, timezone, publishNow,
-  status, zernioPostId, results, lastError
+  status, zernioPostId, results, lastError, publishedAt
 }`
 
 /**

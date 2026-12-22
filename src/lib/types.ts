@@ -131,6 +131,10 @@ export interface SocialPostValue {
   zernioPostId?: string
   results?: PublishResult[]
   lastError?: string
+  /** When the first target went live, as Zernio reported it. */
+  publishedAt?: string
+  /** Zernio's last change to the post, so out-of-order updates can be ignored. */
+  zernioUpdatedAt?: string
   /** Per-kind extras. */
   firstComment?: string
   shareToFeed?: boolean
