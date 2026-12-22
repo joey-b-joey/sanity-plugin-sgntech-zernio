@@ -9,6 +9,7 @@ import {readSettings} from '../lib/settings'
 import type {SocialPostValue} from '../lib/types'
 
 const API_VERSION = '2024-10-01'
+const LIVE = new Set(['scheduled', 'publishing', 'published', 'partial'])
 
 /**
  * Document action that hands the post to Zernio.
@@ -26,7 +27,10 @@ export function createSendAction(documentType: string): DocumentActionComponent 
 
     const value = (props.published ?? props.draft) as SocialPostValue | null
     const errors = value ? validatePost(value).filter((issue) => issue.level === 'error') : []
-    const ready = Boolean(value) && canSend(value ?? undefined) && Boolean(props.published)
+    // Sending again would create a second post at Zernio; failed ones may go again.
+    const alreadySent = Boolean(value?.zernioPostId) && LIVE.has(value?.status ?? '')
+    const ready =
+      Boolean(value) && canSend(value ?? undefined) && Boolean(props.published) && !alreadySent
 
     const handle = useCallback(async () => {
       if (!value) return
@@ -51,9 +55,11 @@ export function createSendAction(documentType: string): DocumentActionComponent 
       label: busy ? 'Sending…' : 'Send to Zernio',
       icon: undefined,
       disabled: !ready || busy,
-      title: props.published
-        ? errors.map((issue) => issue.message).join(' · ') || undefined
-        : 'Publish the document first — Zernio gets the published version',
+      title: alreadySent
+        ? 'Already handed to Zernio'
+        : props.published
+          ? errors.map((issue) => issue.message).join(' · ') || undefined
+          : 'Publish the document first — Zernio gets the published version',
       onHandle: () => void handle(),
       dialog: dialog
         ? {
