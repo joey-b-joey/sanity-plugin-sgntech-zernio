@@ -79,6 +79,8 @@ export interface SocialMediaItem {
     metadata?: {dimensions?: {width?: number; height?: number; aspectRatio?: number}}
   }
   alt?: string
+  /** Cover image of a video, sent to Zernio as its thumbnail. */
+  cover?: SocialMediaItem
 }
 
 /**

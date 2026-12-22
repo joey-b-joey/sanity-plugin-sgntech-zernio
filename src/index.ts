@@ -179,6 +179,7 @@ export {
 } from './lib/crop'
 export {
   assetUrlFromRef,
+  coverUrl,
   deliveryUrl,
   isVideo,
   KIND_GEOMETRY,
@@ -188,6 +189,7 @@ export {
   toStoredMedia,
   willBeCropped,
   type AssetSource,
+  type ZernioMediaItem,
 } from './lib/media'
 export {
   dayOf,

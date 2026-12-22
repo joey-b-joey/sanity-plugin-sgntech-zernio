@@ -19,7 +19,7 @@ import {useCallback, useMemo, useRef, useState} from 'react'
 import {useClient} from 'sanity'
 
 import {useZernioClient, useZernioSettings} from '../hooks/useZernio'
-import {deliveryUrl, isVideo, toStoredMedia} from '../lib/media'
+import {coverUrl, deliveryUrl, isVideo, toStoredMedia} from '../lib/media'
 import {canSend, rulesFor, validatePost} from '../lib/rules'
 import {sendPost} from '../lib/send'
 import type {PostKind, PostStatus, SocialMediaItem, SocialPostValue} from '../lib/types'
@@ -103,6 +103,8 @@ export function Composer(props: {
   const {settings} = useZernioSettings()
   const zernio = useZernioClient(settings.apiKey)
   const fileInput = useRef<HTMLInputElement>(null)
+  const coverInput = useRef<HTMLInputElement>(null)
+  const [coverFor, setCoverFor] = useState<string | undefined>()
 
   const [postId, setPostId] = useState(post?._id)
   const [title, setTitle] = useState(post?.title ?? '')
@@ -292,6 +294,36 @@ export function Composer(props: {
     [client],
   )
 
+  const uploadCover = useCallback(
+    async (files: FileList | null) => {
+      const file = files?.[0]
+      const target = coverFor
+      if (!file || !target) return
+      setBusy('upload')
+      setNote(undefined)
+
+      try {
+        const asset = await client.assets.upload('image', file, {filename: file.name})
+        const cover = {
+          _type: 'image',
+          asset: {_id: asset._id, url: asset.url, metadata: asset.metadata},
+        }
+        setMedia((current) =>
+          current.map((entry) => ((entry._key ?? '') === target ? {...entry, cover} : entry)),
+        )
+      } catch (error) {
+        setNote({
+          tone: 'critical',
+          text: error instanceof Error ? error.message : 'Upload failed',
+        })
+      } finally {
+        setBusy(undefined)
+        setCoverFor(undefined)
+      }
+    },
+    [client, coverFor],
+  )
+
   const limits = rulesFor(value.targets?.[0]?.platform, kind)
   const problems = validatePost(value).filter((issue) => issue.level === 'error')
   const canPost = kind === 'feed' || kind === 'carousel'
@@ -394,18 +426,29 @@ export function Composer(props: {
           hidden
           onChange={(event) => void upload(event.currentTarget.files)}
         />
+        <input
+          ref={coverInput}
+          type="file"
+          accept="image/jpeg,image/png"
+          hidden
+          onChange={(event) => {
+            void uploadCover(event.currentTarget.files)
+            event.currentTarget.value = ''
+          }}
+        />
 
         <Flex gap={2} align="center" style={{overflowX: 'auto', paddingBottom: 2}}>
           {media.map((item, index) => {
             const key = item._key ?? String(index)
             const video = isVideo(item)
+            const thumbnail = video ? coverUrl(item) : deliveryUrl(item, kind)
 
             return (
               <Card key={key} radius={2} border overflow="hidden" style={{flex: 'none'}}>
                 <Box style={{width: 64, height: 64, position: 'relative'}}>
-                  {!video && deliveryUrl(item, kind) ? (
+                  {thumbnail ? (
                     <img
-                      src={deliveryUrl(item, kind)}
+                      src={thumbnail}
                       alt=""
                       style={{width: '100%', height: '100%', objectFit: 'cover'}}
                     />
@@ -418,16 +461,31 @@ export function Composer(props: {
                   )}
                 </Box>
                 <Flex>
-                  <Button
-                    icon={CropIcon}
-                    title="Adjust"
-                    aria-label="Adjust"
-                    mode="bleed"
-                    fontSize={0}
-                    padding={1}
-                    disabled={video}
-                    onClick={() => setEditing(key)}
-                  />
+                  {video ? (
+                    <Button
+                      icon={ImageIcon}
+                      title="Set cover image"
+                      aria-label="Set cover image"
+                      mode="bleed"
+                      fontSize={0}
+                      padding={1}
+                      disabled={busy === 'upload'}
+                      onClick={() => {
+                        setCoverFor(key)
+                        coverInput.current?.click()
+                      }}
+                    />
+                  ) : (
+                    <Button
+                      icon={CropIcon}
+                      title="Adjust"
+                      aria-label="Adjust"
+                      mode="bleed"
+                      fontSize={0}
+                      padding={1}
+                      onClick={() => setEditing(key)}
+                    />
+                  )}
                   <Button
                     icon={TrashIcon}
                     title="Remove"
