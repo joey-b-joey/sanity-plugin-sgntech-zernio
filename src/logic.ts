@@ -13,7 +13,7 @@
  * @packageDocumentation
  */
 
-export {postPayload, ZERNIO_BASE_URL, ZernioClient, ZernioError} from './lib/client'
+export {localTimeIn, postPayload, ZERNIO_BASE_URL, ZernioClient, ZernioError} from './lib/client'
 export type {ZernioClientOptions} from './lib/client'
 export {
   canSend,

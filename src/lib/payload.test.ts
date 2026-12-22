@@ -1,7 +1,7 @@
 import {describe, expect, it} from 'vitest'
 
 import {dayOf, monthGrid, moveToDay, postsByDay, timeLabel} from './calendar'
-import {postPayload} from './client'
+import {localTimeIn, postPayload} from './client'
 import {deliveryUrl, mediaItemsFor} from './media'
 import type {SocialMediaItem, SocialPostValue} from './types'
 
@@ -84,11 +84,12 @@ describe('postPayload', () => {
     timezone: 'Europe/Berlin',
   }
 
-  it('sends a scheduled post with a local time and a zone', () => {
+  it('sends a scheduled post with the clock time of its zone', () => {
+    // 12:00 UTC is 13:00 in Berlin in winter.
     const payload = postPayload(base)
     expect(payload).toMatchObject({
       content: 'Hello',
-      scheduledFor: '2027-03-05T12:00:00',
+      scheduledFor: '2027-03-05T13:00:00',
       timezone: 'Europe/Berlin',
     })
     expect(payload).not.toHaveProperty('publishNow')
@@ -170,5 +171,17 @@ describe('calendar', () => {
   it('formats the time for the calendar entry', () => {
     expect(timeLabel({scheduledFor: new Date(2026, 7, 3, 9, 5).toISOString()})).toBe('09:05')
     expect(timeLabel({})).toBe('')
+  })
+})
+
+describe('localTimeIn', () => {
+  it('turns an instant into the clock time of a zone, summer time included', () => {
+    expect(localTimeIn('2027-07-05T12:00:00.000Z', 'Europe/Berlin')).toBe('2027-07-05T14:00:00')
+    expect(localTimeIn('2027-01-05T23:30:00.000Z', 'Europe/Berlin')).toBe('2027-01-06T00:30:00')
+    expect(localTimeIn('2027-01-05T12:00:00.000Z', 'UTC')).toBe('2027-01-05T12:00:00')
+  })
+
+  it('keeps the UTC clock time for an unknown zone', () => {
+    expect(localTimeIn('2027-01-05T12:00:00.000Z', 'Mars/Olympus')).toBe('2027-01-05T12:00:00')
   })
 })

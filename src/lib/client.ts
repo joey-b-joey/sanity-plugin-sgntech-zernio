@@ -285,6 +285,38 @@ export class ZernioClient {
 }
 
 /**
+ * The clock time of an instant in a time zone, as `YYYY-MM-DDTHH:mm:ss`.
+ *
+ * Falls back to the UTC clock time for an unknown zone, which is what Zernio
+ * then reads it as.
+ *
+ * @public
+ */
+export function localTimeIn(instant: string, timeZone: string): string {
+  const date = new Date(instant)
+  if (Number.isNaN(date.getTime())) return instant.replace(/Z$/, '').slice(0, 19)
+
+  let format: Intl.DateTimeFormat
+  try {
+    format = new Intl.DateTimeFormat('en-CA', {
+      timeZone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hourCycle: 'h23',
+    })
+  } catch {
+    return date.toISOString().slice(0, 19)
+  }
+
+  const part = Object.fromEntries(format.formatToParts(date).map(({type, value}) => [type, value]))
+  return `${part.year}-${part.month}-${part.day}T${part.hour}:${part.minute}:${part.second}`
+}
+
+/**
  * Turns a `socialPost` document into the body Zernio expects.
  *
  * Kept separate from the client so it can be tested without a network, and so
@@ -328,9 +360,11 @@ export function postPayload(value: SocialPostValue): Record<string, unknown> {
   if (value.publishNow) {
     body.publishNow = true
   } else if (value.scheduledFor) {
-    // Zernio wants a local timestamp plus the zone, not an instant.
-    body.scheduledFor = value.scheduledFor.replace(/Z$/, '').slice(0, 19)
-    body.timezone = value.timezone || 'UTC'
+    // Zernio wants a local timestamp plus the zone, not an instant. The stored
+    // value is an instant (UTC), so it is turned into the zone's clock time.
+    const timezone = value.timezone || 'UTC'
+    body.scheduledFor = localTimeIn(value.scheduledFor, timezone)
+    body.timezone = timezone
   }
 
   return body
