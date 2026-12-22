@@ -15,10 +15,10 @@ function platformsIn(value: SocialPostValue): Record<string, unknown>[] {
   return Array.isArray(platforms) ? platforms.filter(isRecord) : []
 }
 
-/** The extras of the first platform entry. */
+/** The platform options of a platform entry. */
 function specificsIn(value: SocialPostValue, index = 0): Record<string, unknown> {
   const entry = platformsIn(value)[index]
-  const specific = entry?.platformSpecificData
+  const specific = entry?.platformOptions
   return isRecord(specific) ? specific : {}
 }
 
@@ -84,11 +84,11 @@ describe('postPayload', () => {
     timezone: 'Europe/Berlin',
   }
 
-  it('sends a scheduled post with a local time and a zone', () => {
+  it('sends a scheduled post as the instant it is, with its zone', () => {
     const payload = postPayload(base)
     expect(payload).toMatchObject({
       content: 'Hello',
-      scheduledFor: '2027-03-05T12:00:00',
+      scheduledFor: '2027-03-05T12:00:00.000Z',
       timezone: 'Europe/Berlin',
     })
     expect(payload).not.toHaveProperty('publishNow')
@@ -106,8 +106,20 @@ describe('postPayload', () => {
     expect(payload).not.toHaveProperty('publishNow')
   })
 
-  it('marks stories through platformSpecificData', () => {
-    expect(specificsIn({...base, kind: 'story'})).toMatchObject({contentType: 'story'})
+  it('marks stories through platformOptions, on both platforms', () => {
+    expect(specificsIn({...base, kind: 'story'}, 0)).toMatchObject({contentType: 'story'})
+    expect(specificsIn({...base, kind: 'story'}, 1)).toMatchObject({contentType: 'story'})
+  })
+
+  it('marks Facebook reels, and sends the reel switch to Instagram only', () => {
+    const value = {...base, kind: 'reel' as const, shareToFeed: true}
+    expect(specificsIn(value, 0)).toEqual({shareToFeed: true})
+    expect(specificsIn(value, 1)).toEqual({contentType: 'reel'})
+  })
+
+  it('sends no options to platforms it has none for', () => {
+    const value = {...base, isAiGenerated: true, targets: [{accountId: 'a3', platform: 'tiktok'}]}
+    expect(platformsIn(value)).toEqual([{platform: 'tiktok', accountId: 'a3'}])
   })
 
   it('carries the reel switch and the first comment where they belong', () => {
