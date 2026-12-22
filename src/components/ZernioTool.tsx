@@ -55,10 +55,15 @@ export interface ZernioToolProps {
  *
  * @public
  */
-export function ZernioTool(props: {options?: ZernioToolProps}): React.JSX.Element {
+export function ZernioTool(props: {
+  tool?: {options?: ZernioToolProps}
+  options?: ZernioToolProps
+}): React.JSX.Element {
   ensureZernioStyles()
-  const documentType = props.options?.documentType ?? 'socialPost'
-  const templateType = props.options?.templateType ?? 'zernioTemplate'
+  // Sanity hands a tool its options as `tool.options`; `options` stays for direct use of the component.
+  const options = props.tool?.options ?? props.options
+  const documentType = options?.documentType ?? 'socialPost'
+  const templateType = options?.templateType ?? 'zernioTemplate'
   const [tab, setTab] = useState<TabValue>('compose')
   const [composeDay, setComposeDay] = useState<string | undefined>()
   const [editingPost, setEditingPost] = useState<SocialPostValue | undefined>()
