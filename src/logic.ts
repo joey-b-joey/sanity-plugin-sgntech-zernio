@@ -43,6 +43,7 @@ export {
   mediaItemsFor,
   mediaType,
   resolveMedia,
+  toStoredMedia,
   willBeCropped,
   type AssetSource,
 } from './lib/media'

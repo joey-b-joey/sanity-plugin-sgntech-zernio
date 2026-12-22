@@ -163,6 +163,30 @@ export function resolveMedia(
 }
 
 /**
+ * The media as it belongs in the document: assets as references, not as the
+ * copies the composer works with. Only a reference lets GROQ follow `asset->`
+ * and tells Sanity the asset is in use.
+ *
+ * @public
+ */
+export function toStoredMedia(media: SocialMediaItem[] | undefined): SocialMediaItem[] {
+  if (!Array.isArray(media)) return []
+
+  return media.map((item) => {
+    const reference = item.asset?._ref ?? item.asset?._id
+    const stored: SocialMediaItem & {asset?: {_type?: string; _ref?: string}} = {
+      _key: item._key,
+      _type: item._type,
+      ...(item.crop ? {crop: item.crop} : {}),
+      ...(item.hotspot ? {hotspot: item.hotspot} : {}),
+      ...(item.alt ? {alt: item.alt} : {}),
+      ...(reference ? {asset: {_type: 'reference', _ref: reference}} : {}),
+    }
+    return stored
+  })
+}
+
+/**
  * The media type Zernio expects alongside the URL.
  *
  * @public
