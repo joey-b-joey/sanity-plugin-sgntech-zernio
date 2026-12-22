@@ -48,6 +48,11 @@ export interface ZernioConfig extends SocialPostTypeOptions {
   templateTitle?: string
   /** Register the document action that sends a post. Defaults to `true`. */
   documentAction?: boolean
+  /**
+   * Send every Zernio call through this server instead of storing an API key in
+   * the dataset. See {@link ZernioConnection}.
+   */
+  proxyUrl?: string
 }
 
 /**
@@ -96,7 +101,7 @@ export const zernio = definePlugin<ZernioConfig | void>((config) => {
         title: options.toolTitle ?? 'Zernio',
         icon: ZernioIcon,
         component: ZernioTool,
-        options: {documentType, templateType},
+        options: {documentType, templateType, proxyUrl: options.proxyUrl},
       },
     ],
 
@@ -109,7 +114,7 @@ export const zernio = definePlugin<ZernioConfig | void>((config) => {
       actions: (previous, context) => {
         if (options.documentAction === false) return previous
         if (context.schemaType !== documentType) return previous
-        return [...previous, createSendAction(documentType)]
+        return [...previous, createSendAction(documentType, {proxyUrl: options.proxyUrl})]
       },
     },
   }
@@ -155,6 +160,14 @@ export {PostPreviewInput} from './components/PostPreviewInput'
 export {PlatformIcon} from './components/PlatformIcon'
 export {RemotePostGrid} from './components/RemotePostGrid'
 export {ZernioClient, ZernioError, postPayload, ZERNIO_BASE_URL} from './lib/client'
+export {createZernioClient, usesProxy, type ZernioConnection} from './lib/connection'
+export {studioToken} from './lib/studioToken'
+export {
+  ZernioConnectionContext,
+  useZernioClient,
+  useZernioConnection,
+  useZernioSettings,
+} from './hooks/useZernio'
 export type {ZernioClientOptions} from './lib/client'
 export {isPending, refreshStatus, sendPost, type SendOutcome} from './lib/send'
 export {

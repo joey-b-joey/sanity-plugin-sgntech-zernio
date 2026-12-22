@@ -2,10 +2,11 @@ import {useCallback, useState} from 'react'
 import type {DocumentActionComponent, DocumentActionProps} from 'sanity'
 import {useClient} from 'sanity'
 
-import {ZernioClient} from '../lib/client'
+import {createZernioClient, type ZernioConnection} from '../lib/connection'
 import {canSend, validatePost} from '../lib/rules'
 import {sendPost} from '../lib/send'
 import {readSettings} from '../lib/settings'
+import {studioToken} from '../lib/studioToken'
 import type {SocialPostValue} from '../lib/types'
 
 const API_VERSION = '2024-10-01'
@@ -18,7 +19,10 @@ const API_VERSION = '2024-10-01'
  *
  * @public
  */
-export function createSendAction(documentType: string): DocumentActionComponent {
+export function createSendAction(
+  documentType: string,
+  connection: ZernioConnection = {},
+): DocumentActionComponent {
   const SendToZernio: DocumentActionComponent = (props: DocumentActionProps) => {
     const client = useClient({apiVersion: API_VERSION})
     const [busy, setBusy] = useState(false)
@@ -33,12 +37,20 @@ export function createSendAction(documentType: string): DocumentActionComponent 
       setBusy(true)
       try {
         const settings = await readSettings(client)
-        if (!settings.apiKey) {
-          setDialog('No API key stored. Open the Zernio tool and add one under Settings.')
+        const zernio = createZernioClient(connection, {
+          apiKey: settings.apiKey,
+          sanityToken: studioToken(client),
+        })
+        if (!zernio) {
+          setDialog(
+            connection.proxyUrl
+              ? "No Sanity login token to authenticate with the proxy. Set auth.loginMethod to 'token' in the Studio config."
+              : 'No API key stored. Open the Zernio tool and add one under Settings.',
+          )
           return
         }
 
-        const outcome = await sendPost(client, new ZernioClient({apiKey: settings.apiKey}), value)
+        const outcome = await sendPost(client, zernio, value)
         setDialog(outcome.message)
       } finally {
         setBusy(false)
